@@ -64,7 +64,7 @@ Setup opens by itself: log in to Pinterest, pick a board, done. Run the same lin
 - Follows several boards, each with its own folder, and rotates through all of them.
 - Sets a wallpaper right away, on every display or just one.
 - Can do the rotating itself while it's open: any interval, newest first, a next button and keyboard shortcuts.
-- Lists the pins it skipped for being too tall, and crops them anyway if you ask.
+- Lists the pins it skipped for not fitting your screen, and crops them anyway if you ask.
 - Can check your board when your Mac wakes up, at most once an hour, and tell you when it adds wallpapers. Off by default.
 - Offers to redo your wallpapers when you connect a bigger display.
 - Can fit images you put in the folder yourself.

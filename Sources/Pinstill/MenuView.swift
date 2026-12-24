@@ -209,8 +209,8 @@ private struct Wall: View {
                     } else {
                         Text("No wallpapers yet.").foregroundStyle(.primary)
                         ForEach(model.leftOutReasons, id: \.self) { Text($0) }
-                        if !model.tallSkippedPins.isEmpty {
-                            Button("Crop the tall pins anyway") { Task { await model.useAnyway(model.tallSkippedPins) } }
+                        if !model.shapeSkippedPins.isEmpty {
+                            Button("Crop skipped pins anyway") { Task { await model.useAnyway(model.shapeSkippedPins) } }
                                 .buttonStyle(.link)
                                 .foregroundStyle(Color.accentColor)
                                 .disabled(model.isBusy)
@@ -274,12 +274,12 @@ private struct Wall: View {
         menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
     }
 
-    /// One submenu per skipped pin, so a pin that was too tall can still be made into a wallpaper.
+    /// One submenu per skipped pin, so a pin of the wrong shape can still be made into a wallpaper.
     private func showSkippedMenu() {
         let menu = NSMenu()
-        if model.tallSkippedPins.count > 1 {
-            menu.addItem(ActionMenuItem("Crop all \(model.tallSkippedPins.count) tall pins anyway") {
-                Task { await model.useAnyway(model.tallSkippedPins) }
+        if model.shapeSkippedPins.count > 1 {
+            menu.addItem(ActionMenuItem("Crop all \(model.shapeSkippedPins.count) skipped pins anyway") {
+                Task { await model.useAnyway(model.shapeSkippedPins) }
             })
             menu.addItem(.separator())
         }

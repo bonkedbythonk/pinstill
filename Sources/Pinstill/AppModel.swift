@@ -77,7 +77,14 @@ final class AppModel {
         leftOutPins.filter { $0.status == .skippedShape || $0.status == .skippedNotImage }
     }
 
-    var tallSkippedPins: [PinRecord] { leftOutPins.filter { $0.status == .skippedShape } }
+    var shapeSkippedPins: [PinRecord] { leftOutPins.filter { $0.status == .skippedShape } }
+
+    /// The pin shape that suits the display wallpapers are made for.
+    var bestShape: String {
+        if target.aspect < 1 { return "Tall" }
+        // Super ultrawide: even a 16:9 pin would lose too much.
+        return 16.0 / 9 / target.aspect < PipelineOptions.defaultMinKeep ? "Very wide" : "Wide"
+    }
 
     /// Why the wall is empty although the board has pins, one sentence per reason.
     var leftOutReasons: [String] {
@@ -87,7 +94,7 @@ final class AppModel {
         let shape = count(.skippedShape), video = count(.skippedNotImage)
         let existing = count(.skippedExisting), failed = count(.failed)
         if shape > 0 {
-            reasons.append("\(pins(shape)) skipped: too tall to fill the screen without cropping most of it away. Wide pins work best.")
+            reasons.append("\(pins(shape)) skipped: the wrong shape for this screen, so too much would be cropped away. \(bestShape) pins work best.")
         }
         if video > 0 { reasons.append("\(pins(video)) skipped: a video or idea pin, not an image.") }
         if existing > 0 {

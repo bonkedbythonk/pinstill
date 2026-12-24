@@ -198,12 +198,12 @@ struct SetupView: View {
         if !hasResults {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(model.leftOutReasons, id: \.self) { Text($0) }
-                if !model.tallSkippedPins.isEmpty {
-                    Button("Crop the tall pins anyway") { Task { await model.useAnyway(model.tallSkippedPins) } }
+                if !model.shapeSkippedPins.isEmpty {
+                    Button("Crop skipped pins anyway") { Task { await model.useAnyway(model.shapeSkippedPins) } }
                         .buttonStyle(.link)
                         .foregroundStyle(Color.accentColor)
                 }
-                Text("Save a pin to \(model.links.count == 1 ? model.links[0].board.name : "your board") and it shows up here next time.\(model.leftOutReasons.isEmpty ? " Wide images work best." : "")")
+                Text("Save a pin to \(model.links.count == 1 ? model.links[0].board.name : "your board") and it shows up here next time.\(model.leftOutReasons.isEmpty ? " \(model.bestShape) pins work best." : "")")
             }
             .font(.callout)
             .foregroundStyle(.secondary)
