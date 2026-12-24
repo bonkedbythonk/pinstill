@@ -45,6 +45,8 @@ final class AppModel {
     private(set) var account: Account = .unknown
     private(set) var activity: Activity = .idle
     private(set) var boards: [Board] = []
+    /// Tells "no boards" apart from "not loaded yet".
+    private(set) var boardsLoaded = false
     /// Wallpapers of every board, newest first. Rotation uses all of them.
     private(set) var allWallpapers: [Wallpaper] = []
     private var leftOutEntries: [(board: String?, record: PinRecord)] = []
@@ -256,7 +258,7 @@ final class AppModel {
     var launchAtLogin: Bool {
         get {
             access(keyPath: \.launchAtLogin)
-            return SMAppService.mainApp.status == .enabled
+            return !isDemo && SMAppService.mainApp.status == .enabled
         }
         set {
             withMutation(keyPath: \.launchAtLogin) {
@@ -426,6 +428,7 @@ final class AppModel {
         guard !isDemo, case .loggedIn(let name) = account else { return }
         do {
             boards = try await session.boards(username: name)
+            boardsLoaded = true
             log.info("loaded \(self.boards.count) boards")
             for index in links.indices {
                 if let fresh = boards.first(where: { $0.id == links[index].id }), fresh != links[index].board {
@@ -441,6 +444,7 @@ final class AppModel {
         await session.logOut()
         account = .loggedOut
         boards = []
+        boardsLoaded = false
     }
 
     func refreshUpscaler() {
@@ -456,8 +460,9 @@ final class AppModel {
 
     private(set) var upscaylInstall: UpscaylInstall = .idle
 
-    /// Downloads Upscayl's official DMG and puts the app in Applications.
-    func installUpscayl() async {
+    /// Downloads Upscayl's official DMG and puts the app in Applications. `redoAfterwards` remakes
+    /// the wallpapers that were made without it, once a running import is done.
+    func installUpscayl(redoAfterwards: Bool = false) async {
         switch upscaylInstall {
         case .downloading, .installing: return
         case .idle, .failed: break
@@ -475,6 +480,7 @@ final class AppModel {
             // Launch Services can take a moment to learn about a new app; use the path we know.
             upscaler = Upscaler.at(app) ?? Upscaler.locate()
             upscaylInstall = .idle
+            if redoAfterwards { await reprocessWhenIdle() }
         } catch let error as UpscaylInstaller.InstallError {
             upscaylInstall = .failed(error.description)
         } catch {
@@ -761,6 +767,12 @@ final class AppModel {
         await sync()
         redoState = [:]
         if errorMessage == nil { renderedTarget = target; store(target, key: "renderedTarget") }
+    }
+
+    /// Setup, once Upscayl is in: the import may still be running.
+    func reprocessWhenIdle() async {
+        while isBusy { try? await Task.sleep(for: .seconds(1)) }
+        if !allWallpapers.isEmpty { await reprocessEverything() }
     }
 
     /// What `reprocessEverything` and `recrop` are redoing, per board.

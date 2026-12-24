@@ -304,7 +304,7 @@ private struct Wall: View {
     }
 }
 
-private struct StatusLine: View {
+struct StatusLine: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
@@ -348,16 +348,16 @@ struct ImportPrompt: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("\(model.pendingImportLink?.board.name ?? "This board") already has \(pins.count) pins")
+            Text("\(model.pendingImportLink?.board.name ?? "This board") already has \(pins.count == 1 ? "1 pin" : "\(pins.count) pins")")
                 .font(.system(size: 13, weight: .semibold))
-            Text("Turn them all into wallpapers now, or start from the next pin you save? Each pin that needs upscaling takes around 5 to 15 seconds.")
+            Text("Turn \(pins.count == 1 ? "it into a wallpaper" : "them all into wallpapers") now, or start from the next pin you save? Each pin that needs upscaling takes around 5 to 15 seconds.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Start from the next pin") { Task { await model.importExisting(false) } }
                 Spacer()
-                Button("Import all \(pins.count)") { Task { await model.importExisting(true) } }
+                Button(pins.count == 1 ? "Import it" : "Import all \(pins.count)") { Task { await model.importExisting(true) } }
                     .buttonStyle(.pin)
             }
         }

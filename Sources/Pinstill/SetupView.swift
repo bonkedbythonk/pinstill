@@ -1,70 +1,52 @@
 import PinstillCore
 import SwiftUI
 
-/// First run. Every choice here is also in Settings, so nothing is final.
+/// First run: what it does, login, board, and then the user's own wallpapers appearing.
+/// Everything chosen here is also in Settings, so nothing is final.
 struct SetupView: View {
     enum Step: Int, CaseIterable {
-        case welcome, upscayl, pinterest, folder, board, done
-
-        var title: String {
-            switch self {
-            case .welcome: "Pinterest boards, as wallpapers"
-            case .upscayl: "Upscaling"
-            case .pinterest: "Your Pinterest account"
-            case .folder: "The wallpaper folder"
-            case .board: "The board"
-            case .done: "That's it"
-            }
-        }
-
-        var subtitle: String {
-            switch self {
-            case .welcome: "What Pinstill does, and what it doesn't."
-            case .upscayl: "Most pins are smaller than a Mac screen. Upscayl, a free app, enlarges them with AI."
-            case .pinterest: "Pinstill reads your board the way pinterest.com does, so secret boards and private profiles work."
-            case .folder: "Finished wallpapers go here, and macOS rotates through them."
-            case .board: "Only pins on this board become wallpapers. A new secret board just for this works well."
-            case .done: "Save pins, open Pinstill, and they show up on your desktop."
-            }
-        }
+        case welcome, pinterest, board, done
     }
 
     let onFinish: () -> Void
     @Environment(AppModel.self) private var model
     @State var step: Step = .welcome
     @State private var useAsDesktopWallpaper = true
+    @State private var loginPageLoading = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                progress.padding(.bottom, 14)
-                Text(step.title)
-                    .font(.system(size: 22, weight: .semibold))
-                Text(step.subtitle)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.bottom, 22)
+            progress.padding(.bottom, 20)
 
             Group {
                 switch step {
                 case .welcome: welcome
-                case .upscayl: upscayl
                 case .pinterest: pinterest
-                case .folder: folder
                 case .board: board
                 case .done: done
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
-            footer
+            if let error = model.errorMessage {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 10)
+            }
+            footer.padding(.top, 16)
         }
         .padding(.horizontal, 40)
-        .padding(.top, 34)
+        .padding(.top, 28)
         .padding(.bottom, 22)
         .frame(width: 600, height: 620)
+        .onChange(of: model.account.username) { old, new in
+            if step == .pinterest, old == nil, new != nil { move(1) }
+        }
+        .onChange(of: model.pendingImport == nil) { _, answered in
+            if step == .board, answered, model.hasBoards { move(1) }
+        }
     }
 
     /// One pin per step: pinned for done and current, an empty hole for what's left.
@@ -74,112 +56,175 @@ struct SetupView: View {
                 PinDot(size: 9, filled: s.rawValue <= step.rawValue)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Step \(step.rawValue + 1) of \(Step.allCases.count)")
+    }
+
+    private func heading(_ title: String, _ subtitle: LocalizedStringKey) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 22, weight: .semibold))
+            Text(subtitle)
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.bottom, 20)
     }
 
     // MARK: Steps
 
     private var welcome: some View {
-        Rows {
-            Row(label: "You save", text: "Pins go on one Pinterest board, from your phone or your computer.")
-            Row(label: "Pinstill fits", text: "Each pin is cropped to this Mac's screen, \(model.target.width)×\(model.target.height), and upscaled when it's too small. Tall phone wallpapers are skipped.")
-            Row(label: "macOS rotates", text: "Wallpapers land in one folder that your Mac cycles through. Pinstill only has to be open while it syncs.")
-            Row(label: "Good to know", text: "Pinstill isn't made by Pinterest. It uses the Pinterest website, so a change on their end can stop syncing until Pinstill is updated.")
-        }
-    }
-
-    private var upscayl: some View {
-        Rows {
-            if let upscaler = model.upscaler {
-                Row(label: "Found", text: "Upscayl \(upscaler.version ?? "") with \(upscaler.installedModels.count) models. Pinstill picks Digital art for anime and illustrations and High fidelity for photos, per image.")
-            } else {
-                Row(label: "Not installed", text: "Pinstill can install it for you. It's a download of about 370 MB from Upscayl's own page on GitHub, and takes a minute or two. Without it, small pins are only resized and look soft.") {
-                    UpscaylInstallControl()
-                        .task {
-                            // Someone installing it by hand shouldn't have to come back and press anything.
-                            while !Task.isCancelled, model.upscaler == nil {
-                                try? await Task.sleep(for: .seconds(2))
-                                if model.upscaylInstall == .idle { model.refreshUpscaler() }
-                            }
-                        }
-                }
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Small pin in, sharp wallpaper out",
+                    "Save pins to a Pinterest board. Pinstill crops them to this Mac's screen, sharpens the small ones and puts them on your desktop.")
+            Spacer(minLength: 0)
+            BeforeAfter(wallpaperSize: "\(model.target.width)×\(model.target.height)")
+                .frame(maxWidth: .infinity)
+            Spacer(minLength: 0)
+            Text("Pinstill isn't made by Pinterest. It reads your board through their website, so a change on their end can stop syncing until Pinstill is updated.")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var pinterest: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
             if let username = model.account.username {
-                Rows {
-                    Row(label: "Account", text: "Logged in as \(username). The login stays in Pinstill's own storage on this Mac.")
-                }
+                heading("You're logged in", "As \(username). The login stays in Pinstill's own storage on this Mac.")
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    WebViewHost(webView: model.session.webView)
-                        .frame(height: 330)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline))
-                        .loginWatcher { }
-                    Text("This is pinterest.com itself. Pinstill never sees your password.")
-                        .meta(size: 11)
-                        .foregroundStyle(.secondary)
-                }
+                heading("Log in to Pinterest",
+                        "This is pinterest.com itself, so your password never reaches Pinstill. Secret boards and private profiles work.")
+                WebViewHost(webView: model.session.webView)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline))
+                    .overlay { if loginPageLoading { ProgressView().controlSize(.small) } }
+                    .onReceive(model.session.webView.publisher(for: \.isLoading)) { loginPageLoading = $0 }
+                    .loginWatcher { }
+                Text("If the Google button does nothing, log in with your email or the QR code instead.")
+                    .meta(size: 11)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 8)
             }
         }
-    }
-
-    private var folder: some View {
-        @Bindable var model = model
-        return VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(model.outputFolder.path(percentEncoded: false).replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                    .meta(size: 12.5)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer()
-                Button("Choose…") { model.chooseFolder() }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.hairline))
-
-            Toggle(isOn: $useAsDesktopWallpaper) {
-                Text("Make it my desktop wallpaper")
-                Text("Rotates through the folder. How often is up to you, in Pinstill's settings.")
-            }
-            Toggle(isOn: $model.fitOwnImages) {
-                Text("Fit images I put in the folder myself, too")
-                Text("They get cropped and upscaled like pins. The originals move to \(LocalFitter.originalsFolder(for: model.outputFolder).lastPathComponent).")
-            }
-        }
-        .toggleStyle(.checkbox)
     }
 
     private var board: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 0) {
+            heading("Pick a board", "Only pins on this board become wallpapers. A new secret board just for this works well.")
             if let pending = model.pendingImport {
                 ImportPrompt(pins: pending)
             } else if model.boards.isEmpty {
                 HStack(spacing: 10) {
-                    ProgressView().controlSize(.small)
-                    Text("Loading your boards").foregroundStyle(.secondary)
+                    if model.boardsLoaded {
+                        Text("You don't have any boards yet.").foregroundStyle(.secondary)
+                        Link("Make one on Pinterest", destination: PinterestSession.home)
+                    } else {
+                        ProgressView().controlSize(.small)
+                        Text("Loading your boards").foregroundStyle(.secondary)
+                    }
                     Button("Reload") { Task { await model.loadBoards() } }.buttonStyle(.link)
                 }
             } else {
-                BoardList(maxHeight: 260)
+                BoardList(maxHeight: 290)
+                if model.isBusy {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Looking at the board").foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 18)
+                } else {
+                    folder.padding(.top, 18)
+                }
             }
         }
     }
 
+    /// Chosen before the import starts, because the import writes into it.
+    private var folder: some View {
+        HStack(spacing: 6) {
+            Text("Wallpapers are saved in \(model.outputFolder.path(percentEncoded: false).replacingOccurrences(of: NSHomeDirectory(), with: "~"))")
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Button("Change…") { model.chooseFolder() }.buttonStyle(.link)
+        }
+        .font(.callout)
+    }
+
     private var done: some View {
         @Bindable var model = model
-        return VStack(alignment: .leading, spacing: 18) {
-            Rows {
-                Row(label: "Save", text: "Put pins on \(model.links.count == 1 ? model.links[0].board.name : "your boards"). Landscape images work best.")
-                Row(label: "Open", text: "Pinstill checks the board when it starts and each time you click its icon in the menu bar.")
-                Row(label: "Quit", text: "When it's done, if you like. Your Mac keeps rotating the wallpapers.")
-            }
-            Toggle("Open Pinstill when I log in", isOn: $model.launchAtLogin)
+        return VStack(alignment: .leading, spacing: 0) {
+            heading(model.isBusy ? "Your wallpapers are on their way" : "You're set",
+                    "Pinstill lives in the menu bar, at the top right of your screen. After saving pins, click \(Image(systemName: "photo.on.rectangle.angled")) and it picks them up.")
+            VStack(alignment: .leading, spacing: 18) {
+                results
+                if model.upscaler == nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Make small pins sharp").font(.system(size: 13, weight: .semibold))
+                        Text("Upscayl, a free app, enlarges them with AI. It's a download of about 370 MB. Pinstill remakes these wallpapers once it's in.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        UpscaylInstallControl(redoAfterwards: true)
+                    }
+                    .task {
+                        // Someone installing it by hand shouldn't have to come back and press anything.
+                        while !Task.isCancelled, model.upscaler == nil {
+                            try? await Task.sleep(for: .seconds(2))
+                            guard model.upscaylInstall == .idle, model.upscaler == nil else { continue }
+                            model.refreshUpscaler()
+                            // Its own task: finding Upscayl removes this view, which cancels this one.
+                            if model.upscaler != nil { Task { await model.reprocessWhenIdle() } }
+                        }
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    if hasResults { Toggle("Rotate them on my desktop", isOn: $useAsDesktopWallpaper) }
+                    Toggle("Open Pinstill when I log in", isOn: $model.launchAtLogin)
+                }
                 .toggleStyle(.checkbox)
+            }
+        }
+    }
+
+    /// Without any, rotating would point the desktop at an empty folder.
+    private var hasResults: Bool { model.isBusy || !model.wallpapers.isEmpty }
+
+    /// The first wallpapers as they're made, or what to do when there are none.
+    @ViewBuilder
+    private var results: some View {
+        if !hasResults {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(model.leftOutReasons, id: \.self) { Text($0) }
+                if !model.tallSkippedPins.isEmpty {
+                    Button("Crop the tall pins anyway") { Task { await model.useAnyway(model.tallSkippedPins) } }
+                        .buttonStyle(.link)
+                        .foregroundStyle(Color.accentColor)
+                }
+                Text("Save a pin to \(model.links.count == 1 ? model.links[0].board.name : "your board") and it shows up here next time.\(model.leftOutReasons.isEmpty ? " Wide images work best." : "")")
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                StatusLine()
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                    ForEach(0..<(model.upscaler == nil ? 3 : 6), id: \.self) { index in
+                        Group {
+                            if index < model.wallpapers.count {
+                                WallpaperThumbnail(wallpaper: model.wallpapers[index])
+                            } else {
+                                Rectangle().fill(model.isBusy ? Theme.mat : .clear)
+                            }
+                        }
+                        .aspectRatio(16 / 10, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    }
+                }
+            }
         }
     }
 
@@ -204,8 +249,7 @@ struct SetupView: View {
 
     private var primaryTitle: String {
         switch step {
-        case .welcome: "Set it up"
-        case .upscayl: model.upscaler == nil ? "Continue without it" : "Continue"
+        case .welcome: "Get started"
         case .done: "Done"
         default: "Continue"
         }
@@ -220,16 +264,10 @@ struct SetupView: View {
     }
 
     private func primaryAction() {
-        switch step {
-        case .folder:
-            if useAsDesktopWallpaper { model.useFolderAsDesktopWallpaper() }
-            move(1)
-        case .done:
-            model.hasCompletedSetup = true
-            onFinish()
-        default:
-            move(1)
-        }
+        guard step == .done else { return move(1) }
+        if useAsDesktopWallpaper, hasResults { model.useFolderAsDesktopWallpaper() }
+        model.hasCompletedSetup = true
+        onFinish()
     }
 
     private func move(_ delta: Int) {
@@ -242,56 +280,5 @@ struct SetupView: View {
                 await model.resumePendingImport()
             }
         }
-    }
-}
-
-// MARK: - Rows
-
-/// Rows stacked with a hairline above the first; each `Row` draws the one below itself.
-private struct Rows<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Hairline()
-            content
-        }
-    }
-}
-
-/// Label in a narrow left column, text beside it.
-private struct Row<Extra: View>: View {
-    let label: String
-    let text: String
-    @ViewBuilder var extra: Extra
-
-    var body: some View {
-        VStack(spacing: 0) {
-            line
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 11)
-            Hairline()
-        }
-    }
-
-    private var line: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Text(label)
-                .font(.system(size: 12, weight: .semibold))
-                .frame(width: 96, alignment: .leading)
-            VStack(alignment: .leading, spacing: 6) {
-                Text(text)
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                extra
-            }
-        }
-    }
-}
-
-extension Row where Extra == EmptyView {
-    init(label: String, text: String) {
-        self.init(label: label, text: text) { EmptyView() }
     }
 }

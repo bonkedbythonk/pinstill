@@ -61,17 +61,35 @@ enum Snapshots {
                              demo: true)
         await snap(MenuView().environment(fresh), appearance: .darkAqua, to: folder.appending(path: "menu-welcome.png"))
 
-        for step in [SetupView.Step.welcome, .upscayl, .folder, .board, .done] {
-            let model = demoModel(wallpapers: samples)
-            await snap(SetupView(onFinish: {}, step: step).environment(model), appearance: .darkAqua,
-                       to: folder.appending(path: "setup-\(step).png"))
+        for (name, scheme) in [("light", ColorScheme.light), ("dark", .dark)] {
+            draw(BeforeAfter(wallpaperSize: "3024×1964").padding(20), scheme: scheme, scale: 2,
+                 to: folder.appending(path: "hero-\(name).png"))
         }
+        draw(SocialCard(), to: folder.appending(path: "social.png"))
+
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            for step in [SetupView.Step.welcome, .board, .done] {
+                let model = demoModel(wallpapers: samples)
+                await snap(SetupView(onFinish: {}, step: step).environment(model), appearance: appearance,
+                           to: folder.appending(path: "setup-\(step)-\(name).png"))
+            }
+        }
+        let importing = demoModel(wallpapers: [])
+        importing.loadDemo(account: .loggedIn("you"), boards: demoBoards, board: demoBoards[0], wallpapers: Array(samples.prefix(2)),
+                           skipped: [], activity: .processing(done: 2, total: 24), lastResult: nil)
+        await snap(SetupView(onFinish: {}, step: .done).environment(importing), appearance: .darkAqua,
+                   to: folder.appending(path: "setup-done-importing.png"))
+        let nothing = demoModel(wallpapers: [])
+        nothing.loadDemo(account: .loggedIn("you"), boards: demoBoards, board: demoBoards[0], wallpapers: [],
+                         skipped: [], activity: .idle, lastResult: nil)
+        await snap(SetupView(onFinish: {}, step: .done).environment(nothing), appearance: .darkAqua,
+                   to: folder.appending(path: "setup-done-empty.png"))
 
         for (name, state) in [("missing", AppModel.UpscaylInstall.idle), ("downloading", .downloading(0.42)),
                               ("failed", .failed("The download didn't finish. Check your connection and try again."))] {
             let model = demoModel(wallpapers: samples)
             model.loadDemoUpscaylMissing(state)
-            await snap(SetupView(onFinish: {}, step: .upscayl).environment(model), appearance: .darkAqua,
+            await snap(SetupView(onFinish: {}, step: .done).environment(model), appearance: .darkAqua,
                        to: folder.appending(path: "setup-upscayl-\(name).png"))
         }
 
@@ -129,21 +147,13 @@ enum Snapshots {
 
     // MARK: Sample images
 
-    /// Colourful abstract "wallpapers" drawn on the fly, so screenshots contain no real pins.
+    /// Drawn on the fly, so screenshots contain no real pins.
     private static func makeSampleWallpapers() -> [Wallpaper] {
         let folder = FileManager.default.temporaryDirectory.appending(path: "pinstill-samples")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let palettes: [[NSColor]] = [
-            [.systemIndigo, .systemPink, .systemOrange],
-            [.systemTeal, .systemBlue, .systemIndigo],
-            [.systemOrange, .systemRed, .systemPurple],
-            [.systemMint, .systemTeal, .systemBlue],
-            [.systemPurple, .systemIndigo, .black],
-            [.systemYellow, .systemOrange, .systemPink],
-        ]
-        return palettes.enumerated().map { index, colors in
+        return (0..<6).map { index in
             let url = folder.appending(path: "sample-\(index).png")
-            drawSample(colors: colors, seed: index).write(to: url)
+            draw(Landscape(scene: index).frame(width: 960, height: 600), to: url)
             let record: PinRecord? = index == 3
                 ? PinRecord(pin: Pin(id: "\(index)", title: "", pinURL: URL(string: "https://pinterest.com")!,
                                      imageURL: url, width: 500, height: 281, thumbnailURL: nil),
@@ -155,50 +165,25 @@ enum Snapshots {
         }
     }
 
-    private static func drawSample(colors: [NSColor], seed: Int) -> NSBitmapImageRep {
-        let size = NSSize(width: 960, height: 600)
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
-                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        NSGradient(colors: colors)!.draw(in: NSRect(origin: .zero, size: size), angle: Double(20 + seed * 37))
-        var rng = SeededRandom(seed: UInt64(seed + 1))
-        for _ in 0..<7 {
-            let r = CGFloat.random(in: 80...320, using: &rng)
-            let rect = NSRect(x: .random(in: -100...size.width, using: &rng), y: .random(in: -100...size.height, using: &rng),
-                              width: r, height: r)
-            NSColor.white.withAlphaComponent(.random(in: 0.05...0.22, using: &rng)).setFill()
-            NSBezierPath(ovalIn: rect).fill()
-        }
-        // Rolling hills along the bottom.
-        let hills = NSBezierPath()
-        hills.move(to: .zero)
-        for x in stride(from: 0.0, through: size.width, by: 40) {
-            hills.line(to: NSPoint(x: x, y: 140 + 50 * sin(x / 90 + Double(seed))))
-        }
-        hills.line(to: NSPoint(x: size.width, y: 0))
-        hills.close()
-        NSColor.black.withAlphaComponent(0.28).setFill()
-        hills.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        return rep
+    private static func draw(_ view: some View, scheme: ColorScheme = .light, scale: CGFloat = 1, to file: URL) {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, scheme))
+        renderer.scale = scale
+        guard let image = renderer.cgImage else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file)
     }
 }
 
-private struct SeededRandom: RandomNumberGenerator {
-    var state: UInt64
-    init(seed: UInt64) { state = seed &* 0x9E37_79B9_7F4A_7C15 }
-    mutating func next() -> UInt64 {
-        state ^= state << 13
-        state ^= state >> 7
-        state ^= state << 17
-        return state
-    }
-}
-
-private extension NSBitmapImageRep {
-    func write(to url: URL) {
-        try? representation(using: .png, properties: [:])?.write(to: url)
+/// GitHub's link preview, 1280×640.
+private struct SocialCard: View {
+    var body: some View {
+        VStack(spacing: 44) {
+            VStack(spacing: 10) {
+                Text("Pinstill").font(.system(size: 64, weight: .semibold))
+                Text("Pinterest boards, as Mac wallpapers").font(.system(size: 28)).foregroundStyle(.secondary)
+            }
+            BeforeAfter(wallpaperSize: "3024×1964").scaleEffect(1.35).frame(height: 300)
+        }
+        .frame(width: 1280, height: 640)
+        .background(Color(red: 0.925, green: 0.898, blue: 0.855))
     }
 }

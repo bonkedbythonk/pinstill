@@ -141,12 +141,14 @@ struct WallpaperPrint: View {
 /// "Install Upscayl" and what happens after pressing it: download progress, installing,
 /// or what went wrong with a way to retry or get it by hand.
 struct UpscaylInstallControl: View {
+    /// Setup: remake the wallpapers that were made without it.
+    var redoAfterwards = false
     @Environment(AppModel.self) private var model
 
     var body: some View {
         switch model.upscaylInstall {
         case .idle:
-            Button("Install Upscayl") { Task { await model.installUpscayl() } }
+            Button("Install Upscayl") { install() }
         case .downloading(let fraction):
             VStack(alignment: .leading, spacing: 4) {
                 ProgressView(value: fraction).tint(Theme.pinRed)
@@ -163,12 +165,16 @@ struct UpscaylInstallControl: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(message).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 14) {
-                    Button("Try again") { Task { await model.installUpscayl() } }
+                    Button("Try again") { install() }
                     Button("Download it yourself") { NSWorkspace.shared.open(UpscaylInstaller.releasesPage) }
                 }
                 .buttonStyle(.link)
             }
         }
+    }
+
+    private func install() {
+        Task { await model.installUpscayl(redoAfterwards: redoAfterwards) }
     }
 }
 

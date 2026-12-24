@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 import PinstillCore
@@ -19,12 +20,13 @@ enum SessionError: Error, CustomStringConvertible {
 /// data store, so the login survives app restarts. API calls run `fetch` inside the page,
 /// reusing Pinterest's own session — no cookies are ever copied out.
 @MainActor
-final class PinterestSession: NSObject, WKNavigationDelegate {
+final class PinterestSession: NSObject, WKNavigationDelegate, WKUIDelegate {
     let webView: WKWebView
     /// Called after every finished navigation (used to notice a completed login).
     var onNavigationFinished: ((URL?) -> Void)?
 
     private var loadWaiters: [CheckedContinuation<Void, Error>] = []
+    private var popup: NSWindow?
     private let log = Logger(subsystem: "Pinstill", category: "session")
 
     static let home = URL(string: "https://www.pinterest.com/")!
@@ -38,6 +40,7 @@ final class PinterestSession: NSObject, WKNavigationDelegate {
         webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Safari/605.1.15"
         super.init()
         webView.navigationDelegate = self
+        webView.uiDelegate = self
     }
 
     /// Makes sure a pinterest.com page is loaded so same-origin `fetch` works.
@@ -112,6 +115,32 @@ final class PinterestSession: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         resumeWaiters(with: error)
+    }
+
+    // MARK: WKUIDelegate
+
+    /// "Continue with Google" opens a popup that reports back to the login page. Without a window
+    /// for it, WebKit drops the popup and the button does nothing.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 500, height: 640), configuration: configuration)
+        view.customUserAgent = webView.customUserAgent
+        view.uiDelegate = self
+        popup?.close()
+        let window = NSWindow(contentRect: view.frame, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.title = navigationAction.request.url?.host() ?? "Log in"
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        popup = window
+        return view
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        guard let window = webView.window, window === popup else { return }
+        window.close()
+        popup = nil
     }
 
     private func resumeWaiters(with error: Error?) {

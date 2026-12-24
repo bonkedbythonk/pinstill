@@ -10,6 +10,12 @@ struct PinstillApp: App {
         // The UI is a status item + popover and AppKit-managed windows (see AppDelegate);
         // SwiftUI needs at least one scene.
         Settings { EmptyView() }
+            .commands {
+                // Otherwise Command-comma opens that empty scene.
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings…") { appDelegate.showSettings() }.keyboardShortcut(",")
+                }
+            }
     }
 }
 
@@ -104,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
     }
 
-    private func showSettings() {
+    func showSettings() {
         show("settings", title: "Pinstill settings", resizable: false) { [unowned self] in
             AnyView(SettingsView().environment(model))
         }
